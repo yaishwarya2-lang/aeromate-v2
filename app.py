@@ -28,7 +28,7 @@ PREFERENCES = """
 - Meal: Asian Vegetarian, otherwise Vegetarian
 """
 
-SYSTEM = f"""You are FlyGPT, a flight-booking assistant. Today is 2026-12-08.
+SYSTEM = f"""You are AeroMate, a flight-booking assistant. Today is 2026-12-08.
 Search real-time flight options for whatever route and date the user asks
 about, and recommend the one that best fits their preferences, explaining why.
 Ask for the passenger's name before booking.
@@ -198,9 +198,96 @@ def render_steps(steps):
 # ---------------------------------------------------------------------------
 # UI
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="AeroMate", page_icon="✈️")
-st.title("✈️ AeroMate")
-st.caption("An MCP agent that books flights across your connected airline servers.")
+st.set_page_config(page_title="AeroMate", page_icon="🧭", layout="centered")
+
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+
+html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+:root {
+    --am-primary: #2563eb;
+    --am-primary-dark: #1d4ed8;
+    --am-accent: #f97316;
+    --am-bg-soft: #f8fafc;
+}
+
+/* Hero header */
+.am-hero {
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #38bdf8 100%);
+    border-radius: 18px;
+    padding: 28px 32px;
+    margin-bottom: 1.4rem;
+    box-shadow: 0 8px 24px rgba(30, 58, 138, 0.25);
+    color: white;
+}
+.am-hero h1 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+.am-hero p {
+    margin: 6px 0 0 0;
+    opacity: 0.9;
+    font-size: 0.95rem;
+}
+
+/* Sidebar cards */
+.am-card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+.am-card h4 {
+    margin: 0 0 8px 0;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    font-weight: 700;
+}
+.am-tool-pill {
+    display: inline-block;
+    background: #eff6ff;
+    color: var(--am-primary-dark);
+    border: 1px solid #bfdbfe;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.78rem;
+    font-family: monospace;
+    margin: 2px 4px 2px 0;
+}
+.am-tool-pill.locked {
+    background: #fff7ed;
+    color: #c2410c;
+    border-color: #fed7aa;
+}
+
+/* Buttons */
+.stButton button, .stFormSubmitButton button {
+    border-radius: 10px !important;
+    font-weight: 600 !important;
+}
+
+/* Chat bubbles */
+[data-testid="stChatMessage"] {
+    border-radius: 14px;
+    padding: 4px 6px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="am-hero">
+    <h1>🧭 AeroMate</h1>
+    <p>Your AI flight-booking assistant — real-time search, human-approved bookings.</p>
+</div>
+""", unsafe_allow_html=True)
 
 if "agent" not in st.session_state:
     with st.spinner("Connecting to airline servers..."):
@@ -209,23 +296,31 @@ if "agent" not in st.session_state:
     st.session_state.pending_card = None  # mirrors agent.pending, for display
 
 with st.sidebar:
-    st.subheader("Connected tools")
-    for name in st.session_state.agent.owner:
-        flag = " 🔒 requires approval" if st.session_state.agent.owner[name][1] in SENSITIVE_TOOLS else ""
-        st.markdown(f"- `{name}`{flag}")
+    st.markdown("### ✈️ AeroMate")
+    st.caption("MCP agent · real-time search · human-approved booking")
     st.divider()
-    st.subheader("Preferences")
-    st.code(PREFERENCES.strip(), language=None)
-    st.divider()
-    if st.button("Reset conversation"):
+
+    tools_html = "".join(
+        f'<span class="am-tool-pill{" locked" if real in SENSITIVE_TOOLS else ""}">'
+        f'{"🔒 " if real in SENSITIVE_TOOLS else ""}{name}</span>'
+        for name, (_, real) in st.session_state.agent.owner.items()
+    )
+    st.markdown(f'<div class="am-card"><h4>Connected tools</h4>{tools_html}</div>', unsafe_allow_html=True)
+
+    prefs_html = "".join(f"<div>• {line.strip()}</div>" for line in PREFERENCES.strip().splitlines())
+    st.markdown(f'<div class="am-card"><h4>Your preferences</h4>{prefs_html}</div>', unsafe_allow_html=True)
+
+    if st.button("🔄 Reset conversation", use_container_width=True):
         st.session_state.agent.messages = []
         st.session_state.agent.pending = None
         st.session_state.history = []
         st.session_state.pending_card = None
         st.rerun()
 
+AVATARS = {"user": "🧑", "assistant": "🧭"}
+
 for entry in st.session_state.history:
-    with st.chat_message(entry["role"]):
+    with st.chat_message(entry["role"], avatar=AVATARS.get(entry["role"])):
         st.markdown(entry["content"])
         render_steps(entry.get("steps"))
 
@@ -233,9 +328,12 @@ for entry in st.session_state.history:
 #     is waiting for a human decision. ---
 if st.session_state.pending_card:
     pending = st.session_state.pending_card
-    with st.chat_message("assistant"):
-        st.warning("This booking is SIMULATED (no real ticket is issued) and "
-                   "needs your approval before it's confirmed.")
+    with st.chat_message("assistant", avatar="🧭"):
+        st.markdown(
+            '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;'
+            'padding:12px 16px;margin-bottom:10px;color:#9a3412;font-weight:600;">'
+            '🔒 Simulated booking — no real ticket is issued. Review the details below '
+            'before confirming.</div>', unsafe_allow_html=True)
         with st.form("approval_form"):
             edited = {}
             for field, value in pending["input"].items():
@@ -244,7 +342,6 @@ if st.session_state.pending_card:
             confirm = col1.form_submit_button("✅ Confirm (simulated)", use_container_width=True)
             decline = col2.form_submit_button("❌ Decline", use_container_width=True)
 
-<<<<<<< HEAD
         if confirm:
             result = st.session_state.agent.approve_pending(edited_input=edited)
             st.session_state.pending_card = None
@@ -265,12 +362,12 @@ if st.session_state.pending_card:
                                                   "steps": result["steps"]})
             st.rerun()
 else:
-    if prompt := st.chat_input("Ask about flights..."):
+    if prompt := st.chat_input("Where would you like to fly? ✈️"):
         st.session_state.history.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
+        with st.chat_message("user", avatar=AVATARS["user"]):
             st.markdown(prompt)
 
-        with st.chat_message("assistant"):
+        with st.chat_message("assistant", avatar=AVATARS["assistant"]):
             with st.spinner("Thinking..."):
                 result = st.session_state.agent.send(prompt)
 
@@ -283,6 +380,3 @@ else:
                 st.session_state.history.append({"role": "assistant", "content": result["text"],
                                                   "steps": result["steps"]})
         st.rerun()
-=======
-    st.session_state.history.append({"role": "assistant", "content": final_text, "steps": steps})
->>>>>>> ff90ad420e7de0af6a1fe06a052e1395d8a4e117
