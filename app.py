@@ -201,6 +201,27 @@ def render_steps(steps):
             st.code(s["output"], language="json")
 
 
+SEATS = ["Window", "Aisle", "Middle", "No preference"]
+MEALS = ["Asian Vegetarian", "Vegetarian", "Non-Vegetarian", "No meal"]
+
+
+def build_search_prompt(origin: str, destination: str, date_str: str) -> str:
+    return (
+        f"Search flights from {origin} to {destination} on {date_str}. "
+        f"Show the options in a markdown table (flight, departs, arrives, "
+        f"duration, stops, price) and give your recommendation with a one-line "
+        f"reason. Do not ask me any questions yet - just show results."
+    )
+
+
+def build_booking_prompt(flight_no: str, name: str, seat: str, meal: str) -> str:
+    return (
+        f"Book flight {flight_no} for passenger {name}, seat preference "
+        f"{seat}, meal preference {meal}. Remind me this is a simulated "
+        f"booking, not a real ticket."
+    )
+
+
 # ---------------------------------------------------------------------------
 # UI
 # ---------------------------------------------------------------------------
@@ -280,7 +301,38 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
     font-weight: 600 !important;
 }
 
-/* Chat bubbles */
+/* Section cards */
+.am-section {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 22px 24px;
+    margin-bottom: 1.2rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+.am-section h3 {
+    margin: 0 0 14px 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+.am-note {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 12px;
+    padding: 10px 14px;
+    color: #9a3412;
+    font-weight: 600;
+    font-size: 0.88rem;
+    margin-bottom: 14px;
+}
+.am-empty {
+    color: #94a3b8;
+    font-size: 0.92rem;
+    padding: 8px 0 2px 0;
+}
+
+/* Hide default Streamlit chat bubbles if any linger */
 [data-testid="stChatMessage"] {
     border-radius: 14px;
     padding: 4px 6px;
@@ -298,91 +350,131 @@ st.markdown("""
 if "agent" not in st.session_state:
     with st.spinner("Connecting to airline servers..."):
         st.session_state.agent = AgentSession()
-    st.session_state.history = []
-    st.session_state.pending_card = None  # mirrors agent.pending, for display
+    st.session_state.search_result = None   # last search text + steps
+    st.session_state.booking_result = None  # last booking/assistant text + steps
+    st.session_state.pending_card = None    # mirrors agent.pending, for display
 
 with st.sidebar:
     st.markdown("### ✈️ AeroMate")
-    st.caption("MCP agent · real-time search · human-approved booking")
+    st.caption("Real-time search · human-approved booking")
     st.divider()
 
-    tools_html = "".join(
-        f'<span class="am-tool-pill{" locked" if real in SENSITIVE_TOOLS else ""}">'
-        f'{"🔒 " if real in SENSITIVE_TOOLS else ""}{name}</span>'
-        for name, (_, real) in st.session_state.agent.owner.items()
-    )
-    st.markdown(f'<div class="am-card"><h4>Connected tools</h4>{tools_html}</div>', unsafe_allow_html=True)
-
-    prefs_html = "".join(f"<div>• {line.strip()}</div>" for line in PREFERENCES.strip().splitlines())
-    st.markdown(f'<div class="am-card"><h4>Your preferences</h4>{prefs_html}</div>', unsafe_allow_html=True)
-
-    if st.button("🔄 Reset conversation", use_container_width=True):
+    if st.button("🔄 Start over", use_container_width=True):
         st.session_state.agent.messages = []
         st.session_state.agent.pending = None
-        st.session_state.history = []
+        st.session_state.search_result = None
+        st.session_state.booking_result = None
         st.session_state.pending_card = None
         st.rerun()
 
-AVATARS = {"user": "🧑", "assistant": "🧭"}
+# ---------------------------------------------------------------------------
+# 1. Search form
+# ---------------------------------------------------------------------------
+st.markdown('<div class="am-section"><h3>🔍 Search flights</h3>', unsafe_allow_html=True)
+with st.form("search_form"):
+    c1, c2, c3 = st.columns([1, 1, 1])
+    origin = c1.text_input("From", placeholder="e.g. Indore or IDR")
+    destination = c2.text_input("To", placeholder="e.g. Dubai or DXB")
+    date = c3.date_input("Date", format="DD/MM/YYYY")
+    search_clicked = st.form_submit_button("Search flights", use_container_width=True)
+st.markdown('</div>', unsafe_allow_html=True)
 
-for entry in st.session_state.history:
-    with st.chat_message(entry["role"], avatar=AVATARS.get(entry["role"])):
-        st.markdown(entry["content"])
-        render_steps(entry.get("steps"))
+if search_clicked:
+    if not origin.strip() or not destination.strip():
+        st.warning("Enter both a departure and a destination.")
+    else:
+        with st.spinner(f"Searching {origin} → {destination}..."):
+            prompt = build_search_prompt(origin.strip(), destination.strip(), date.strftime("%d %b %Y"))
+            result = st.session_state.agent.send(prompt)
+        st.session_state.booking_result = None
+        if result["status"] == "needs_approval":
+            st.session_state.pending_card = result["pending"]
+        else:
+            st.session_state.search_result = result
+        st.rerun()
 
-# --- Pending approval card: shown instead of chat input while a booking
-#     is waiting for a human decision. ---
+# ---------------------------------------------------------------------------
+# 2. Results
+# ---------------------------------------------------------------------------
+st.markdown('<div class="am-section"><h3>✈️ Results</h3>', unsafe_allow_html=True)
+if st.session_state.search_result:
+    st.markdown(st.session_state.search_result["text"])
+    render_steps(st.session_state.search_result["steps"])
+else:
+    st.markdown('<p class="am-empty">Run a search above to see live options here.</p>', unsafe_allow_html=True)
+st.markdown('</div>', unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# 3. Pending approval card (shown whenever a booking needs a human decision)
+# ---------------------------------------------------------------------------
 if st.session_state.pending_card:
     pending = st.session_state.pending_card
-    with st.chat_message("assistant", avatar="🧭"):
-        st.markdown(
-            '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;'
-            'padding:12px 16px;margin-bottom:10px;color:#9a3412;font-weight:600;">'
-            '🔒 Simulated booking — no real ticket is issued. Review the details below '
-            'before confirming.</div>', unsafe_allow_html=True)
-        with st.form("approval_form"):
-            edited = {}
-            for field, value in pending["input"].items():
-                edited[field] = st.text_input(field.replace("_", " ").title(), value=str(value))
-            col1, col2 = st.columns(2)
-            confirm = col1.form_submit_button("✅ Confirm (simulated)", use_container_width=True)
-            decline = col2.form_submit_button("❌ Decline", use_container_width=True)
+    st.markdown('<div class="am-section"><h3>🔒 Confirm booking</h3>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="am-note">🔒 Simulated booking — no real ticket is issued. '
+        'Review the details below before confirming.</div>', unsafe_allow_html=True)
+    with st.form("approval_form"):
+        edited = {}
+        for field, value in pending["input"].items():
+            edited[field] = st.text_input(field.replace("_", " ").title(), value=str(value))
+        col1, col2 = st.columns(2)
+        confirm = col1.form_submit_button("✅ Confirm (simulated)", use_container_width=True)
+        decline = col2.form_submit_button("❌ Decline", use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
 
-        if confirm:
-            result = st.session_state.agent.approve_pending(edited_input=edited)
-            st.session_state.pending_card = None
-            if result["status"] == "needs_approval":
-                st.session_state.pending_card = result["pending"]
-            else:
-                st.session_state.history.append({"role": "assistant", "content": result["text"],
-                                                  "steps": result["steps"]})
-            st.rerun()
-
-        if decline:
-            result = st.session_state.agent.reject_pending()
-            st.session_state.pending_card = None
-            if result["status"] == "needs_approval":
-                st.session_state.pending_card = result["pending"]
-            else:
-                st.session_state.history.append({"role": "assistant", "content": result["text"],
-                                                  "steps": result["steps"]})
-            st.rerun()
-else:
-    if prompt := st.chat_input("Where would you like to fly? ✈️"):
-        st.session_state.history.append({"role": "user", "content": prompt})
-        with st.chat_message("user", avatar=AVATARS["user"]):
-            st.markdown(prompt)
-
-        with st.chat_message("assistant", avatar=AVATARS["assistant"]):
-            with st.spinner("Thinking..."):
-                result = st.session_state.agent.send(prompt)
-
-            if result["status"] == "needs_approval":
-                render_steps(result["steps"])
-                st.session_state.pending_card = result["pending"]
-            else:
-                st.markdown(result["text"])
-                render_steps(result["steps"])
-                st.session_state.history.append({"role": "assistant", "content": result["text"],
-                                                  "steps": result["steps"]})
+    if confirm:
+        result = st.session_state.agent.approve_pending(edited_input=edited)
+        st.session_state.pending_card = None
+        if result["status"] == "needs_approval":
+            st.session_state.pending_card = result["pending"]
+        else:
+            st.session_state.booking_result = result
         st.rerun()
+
+    if decline:
+        result = st.session_state.agent.reject_pending()
+        st.session_state.pending_card = None
+        if result["status"] == "needs_approval":
+            st.session_state.pending_card = result["pending"]
+        else:
+            st.session_state.booking_result = result
+        st.rerun()
+
+# ---------------------------------------------------------------------------
+# 4. Booking form (only once a search has produced results, and nothing is
+#    currently pending approval)
+# ---------------------------------------------------------------------------
+elif st.session_state.search_result:
+    st.markdown('<div class="am-section"><h3>🧾 Book a flight</h3>', unsafe_allow_html=True)
+    st.caption("Enter the flight number from the table above.")
+    with st.form("booking_form"):
+        b1, b2 = st.columns([1, 1])
+        flight_no = b1.text_input("Flight number", placeholder="e.g. IndiGo 496744")
+        passenger_name = b2.text_input("Passenger name")
+        b3, b4 = st.columns([1, 1])
+        seat = b3.selectbox("Seat preference", SEATS, index=0)
+        meal = b4.selectbox("Meal preference", MEALS, index=0)
+        book_clicked = st.form_submit_button("Request booking (simulated)", use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    if book_clicked:
+        if not flight_no.strip() or not passenger_name.strip():
+            st.warning("Enter both a flight number and a passenger name.")
+        else:
+            with st.spinner("Processing..."):
+                prompt = build_booking_prompt(flight_no.strip(), passenger_name.strip(), seat, meal)
+                result = st.session_state.agent.send(prompt)
+            if result["status"] == "needs_approval":
+                st.session_state.pending_card = result["pending"]
+            else:
+                st.session_state.booking_result = result
+            st.rerun()
+
+# ---------------------------------------------------------------------------
+# 5. Booking outcome
+# ---------------------------------------------------------------------------
+if st.session_state.booking_result:
+    st.markdown('<div class="am-section"><h3>📋 Booking status</h3>', unsafe_allow_html=True)
+    st.markdown(st.session_state.booking_result["text"])
+    render_steps(st.session_state.booking_result["steps"])
+    st.markdown('</div>', unsafe_allow_html=True)
