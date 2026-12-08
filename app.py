@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import threading
 from contextlib import AsyncExitStack
@@ -90,7 +91,12 @@ class AgentSession:
         self._stack = AsyncExitStack()
         await self._stack.__aenter__()
         for path in SERVERS:
-            params = StdioServerParameters(command=sys.executable, args=[path])
+            # The MCP SDK does NOT inherit the parent's environment by
+            # default (it deliberately only passes a minimal safe set,
+            # e.g. PATH) - without this, RAPIDAPI_KEY/ANTHROPIC_API_KEY
+            # from .env or Streamlit Cloud secrets never reach the
+            # subprocess, no matter how correctly they're configured.
+            params = StdioServerParameters(command=sys.executable, args=[path], env=dict(os.environ))
             read, write = await self._stack.enter_async_context(stdio_client(params))
             session = await self._stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
