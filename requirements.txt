@@ -2,3 +2,4 @@ mcp[cli]
 anthropic
 python-dotenv
 streamlit
+requests

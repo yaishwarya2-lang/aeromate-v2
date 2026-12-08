@@ -244,6 +244,7 @@ if st.session_state.pending_card:
             confirm = col1.form_submit_button("✅ Confirm (simulated)", use_container_width=True)
             decline = col2.form_submit_button("❌ Decline", use_container_width=True)
 
+<<<<<<< HEAD
         if confirm:
             result = st.session_state.agent.approve_pending(edited_input=edited)
             st.session_state.pending_card = None
@@ -282,3 +283,6 @@ else:
                 st.session_state.history.append({"role": "assistant", "content": result["text"],
                                                   "steps": result["steps"]})
         st.rerun()
+=======
+    st.session_state.history.append({"role": "assistant", "content": final_text, "steps": steps})
+>>>>>>> ff90ad420e7de0af6a1fe06a052e1395d8a4e117
