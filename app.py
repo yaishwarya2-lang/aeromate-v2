@@ -127,8 +127,8 @@ def render_steps(steps):
 # ---------------------------------------------------------------------------
 # UI
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="FlyGPT", page_icon="✈️")
-st.title("✈️ FlyGPT")
+st.set_page_config(page_title="AeroMate", page_icon="✈️")
+st.title("✈️ AeroMate")
 st.caption("An MCP agent that books flights across your connected airline servers.")
 
 if "agent" not in st.session_state:
