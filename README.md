@@ -3,8 +3,8 @@ https://yaishwarya2-lang-mcp-flight-agent-app-pgv6on.streamlit.app/
 
 AeroMate: AI Flight-Booking Agent (MCP)
 8 Dec 2026 Aisshwarya Yadav
-<b>Describing the Product<b>
-AeroMate is an AI flight-booking agent that searches live flight prices in real time, through the Model Context Protocol (MCP), and recommends an option against the traveler's stated preferences. Every booking is simulated and gated behind an explicit human approval step before it executes.
+<b>Describing the Product</b>
+<p>AeroMate is an AI flight-booking agent that searches live flight prices in real time, through the Model Context Protocol (MCP), and recommends an option against the traveler's stated preferences. Every booking is simulated and gated behind an explicit human approval step before it executes.</p>
 Defining the Problem
 Problem statement: an AI travel assistant is only useful if it can act on live, accurate data, and only trustworthy if it cannot take a consequential action (a booking) on its own.
 Why this problem: mock or hallucinated flight data breaks user trust the moment a real price doesn't match, and an LLM that completes a transaction unsupervised is a liability regardless of how good its reasoning is.
