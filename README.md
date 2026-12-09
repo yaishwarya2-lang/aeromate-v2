@@ -10,11 +10,13 @@ https://yaishwarya2-lang-mcp-flight-agent-app-pgv6on.streamlit.app/
 
 <b>Why this problem:</b> 
 <p>Mock or hallucinated flight data breaks user trust the moment a real price doesn't match, and an LLM that completes a transaction unsupervised is a liability regardless of how good its reasoning is.</p>
-Impact:
+
+<b>Impact:</b>
 • A recommendation built on fake data misleads the traveler, even in a demo
 • Unsupervised booking removes the one checkpoint that makes an agentic system shippable
 • Without a standard tool-calling protocol, every new data source needs bespoke integration code
-System Architecture
+
+<b>System Architecture</b>
 A search request goes straight to the live flight API; a booking request is routed through a human approval gate before anything executes.
 Tech Stack
 Layer
