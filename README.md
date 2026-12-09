@@ -21,7 +21,6 @@ Mock or hallucinated flight data breaks user trust the moment a real price doesn
 • Without a standard tool-calling protocol, every new data source needs bespoke integration code </br>
 
 ## System Architecture:
-Claude decides, MCP connects the tools, a human approves every booking
 <img width="1344" height="610" alt="image" src="https://github.com/user-attachments/assets/174eebf8-6984-47cc-a694-4a72b59c199b" />
 A search request goes straight to the live flight API; a booking request is routed through a human approval gate before anything executes
 
