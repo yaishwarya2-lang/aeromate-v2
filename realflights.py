@@ -5,65 +5,55 @@ import string
 import requests
 from mcp.server.mcpserver import MCPServer
 
+# Load .env when this MCP server runs as its own process, so it sees the key too.
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 mcp = MCPServer("RealFlights")
 
-RAPIDAPI_KEY = os.environ.get("RAPIDAPI_KEY", "")
-BASE_URL = "https://sky-scrapper.p.rapidapi.com/api/v1/flights"
-HEADERS = {
-    "X-RapidAPI-Key": RAPIDAPI_KEY,
-    "X-RapidAPI-Host": "sky-scrapper.p.rapidapi.com",
+SERPAPI_KEY = os.environ.get("SERPAPI_API_KEY", "")
+SERPAPI_URL = "https://serpapi.com/search.json"
+
+# City names -> IATA codes, so "Ahmedabad" works as well as "AMD"
+CITY_TO_IATA = {
+    "AHMEDABAD": "AMD", "INDORE": "IDR", "MUMBAI": "BOM", "DELHI": "DEL",
+    "NEW DELHI": "DEL", "BANGALORE": "BLR", "BENGALURU": "BLR",
+    "CHENNAI": "MAA", "HYDERABAD": "HYD", "KOLKATA": "CCU", "PUNE": "PNQ",
+    "GOA": "GOI", "JAIPUR": "JAI", "KOCHI": "COK", "LUCKNOW": "LKO",
+    "DUBAI": "DXB", "ABU DHABI": "AUH", "SHARJAH": "SHJ", "DOHA": "DOH",
+    "SINGAPORE": "SIN", "BANGKOK": "BKK", "KUALA LUMPUR": "KUL",
+    "LONDON": "LHR", "PARIS": "CDG", "FRANKFURT": "FRA",
+    "NEW YORK": "JFK", "TORONTO": "YYZ", "SYDNEY": "SYD",
 }
 
-_AIRPORT_CACHE: dict[str, dict] = {}
 
-
-def _resolve_airport(query: str) -> dict:
-    """Turn a city name or IATA code (e.g. 'Singapore' or 'SIN') into the
-    skyId/entityId pair the search endpoint needs. Cached so repeated
-    searches for the same airport don't re-call the API."""
+def _resolve_airport(query: str) -> str:
+    """Turn a city name or IATA code into an IATA code. No API call needed."""
     key = query.strip().upper()
-    if key in _AIRPORT_CACHE:
-        return _AIRPORT_CACHE[key]
-
-    resp = requests.get(f"{BASE_URL}/searchAirport", headers=HEADERS,
-                         params={"query": query}, timeout=15)
-    resp.raise_for_status()
-    results = resp.json().get("data", [])
-    if not results:
-        raise ValueError(f"No airport or city match found for '{query}'")
-
-    # Prefer an exact airport entry over a city aggregate, when both exist.
-    best = next((r for r in results
-                 if r.get("navigation", {}).get("entityType") == "AIRPORT"), results[0])
-    params = best.get("navigation", {}).get("relevantFlightParams", {})
-    out = {"sky_id": params.get("skyId", key), "entity_id": params.get("entityId", "")}
-    _AIRPORT_CACHE[key] = out
-    return out
+    if len(key) == 3 and key.isalpha():
+        return key
+    if key in CITY_TO_IATA:
+        return CITY_TO_IATA[key]
+    raise ValueError(f"Unknown airport or city: {query}. Please use the 3-letter airport code.")
 
 
-def _extract_flight_no(leg: dict) -> str:
-    """Best-effort flight number from a leg's first segment. Falls back to
-    a short placeholder if the field isn't present in this account's
-    response shape."""
-    try:
-        seg = leg.get("segments", [{}])[0]
-        carrier_code = seg.get("marketingCarrier", {}).get("alternateId", "")
-        number = seg.get("flightNumber", "")
-        if carrier_code or number:
-            return f"{carrier_code}{number}"
-    except Exception:
-        pass
-    return leg.get("id", "FLIGHT")[:10]
+def _format_price(price) -> str:
+    if isinstance(price, (int, float)):
+        return f"₹{price:,.0f}"
+    return "N/A"
 
 
 @mcp.tool()
 def search_flights(origin: str, destination: str, date: str) -> dict:
-    """Search REAL, live flight options (Skyscanner-sourced data) for any
-    route and date - not a fixed/sample list. origin and destination can be
-    an IATA airport code ('SIN', 'LHR') or a city name ('Singapore',
-    'London'). date is YYYY-MM-DD."""
-    if not RAPIDAPI_KEY:
-        return {"error": "RAPIDAPI_KEY is not set. Add it to .env (and to your "
+    """Search REAL, live flight options (Google Flights data via SerpApi) for
+    any route and date - not a fixed/sample list. origin and destination can
+    be an IATA airport code ('SIN', 'LHR') or a city name ('Singapore',
+    'London'). date is YYYY-MM-DD. Prices are one-way, 1 adult, in INR."""
+    if not SERPAPI_KEY:
+        return {"error": "SERPAPI_API_KEY is not set. Add it to .env (and to your "
                           "Streamlit Cloud secrets if deployed) and restart."}
 
     try:
@@ -73,51 +63,67 @@ def search_flights(origin: str, destination: str, date: str) -> dict:
         return {"error": f"Could not resolve airport/city: {e}"}
 
     try:
-        resp = requests.get(f"{BASE_URL}/searchFlights", headers=HEADERS, params={
-            "originSkyId": o["sky_id"], "destinationSkyId": d["sky_id"],
-            "originEntityId": o["entity_id"], "destinationEntityId": d["entity_id"],
-            "date": date, "adults": 1, "currency": "USD",
-            "countryCode": "US", "market": "en-US",
-        }, timeout=20)
-        resp.raise_for_status()
+        resp = requests.get(SERPAPI_URL, params={
+            "engine": "google_flights",
+            "departure_id": o,
+            "arrival_id": d,
+            "outbound_date": date,
+            "type": "2",          # one-way
+            "adults": 1,
+            "currency": "INR",
+            "hl": "en",
+            "gl": "in",
+            "api_key": SERPAPI_KEY,
+        }, timeout=30)
         payload = resp.json()
     except Exception as e:
         return {"error": f"Flight search request failed: {e}"}
 
-    itineraries = payload.get("data", {}).get("itineraries", [])
-    if not itineraries:
-        # The response didn't match the shape this parser expects - hand
-        # back a slice of the raw payload so it can be inspected and the
-        # parsing below adjusted, instead of silently returning nothing.
-        return {"note": "No itineraries parsed from the response. The API may "
-                         "use slightly different field names for your account - "
-                         "here is a sample of the raw response to debug against.",
-                "raw_sample": str(payload)[:1500]}
+    if resp.status_code != 200 or "error" in payload:
+        return {"error": f"SerpApi error (HTTP {resp.status_code}): "
+                         f"{payload.get('error', 'unknown error')}"}
+
+    options = payload.get("best_flights", []) + payload.get("other_flights", [])
+    if not options:
+        return {"note": f"No flights found for {o} -> {d} on {date}.",
+                "raw_sample": str(payload.get("search_metadata", {}))[:500]}
 
     flights = []
-    for it in itineraries[:5]:  # cap results so the LLM's context stays small
+    for opt in options:
         try:
-            leg = it["legs"][0]
-            carriers = leg.get("carriers", {}).get("marketing", [{}])
+            legs = opt["flights"]
+            first, last = legs[0], legs[-1]
             flights.append({
-                "flight_no": _extract_flight_no(leg),
-                "airline": carriers[0].get("name", "Unknown"),
-                "from": leg.get("origin", {}).get("displayCode", origin.upper()),
-                "to": leg.get("destination", {}).get("displayCode", destination.upper()),
+                "flight_no": " / ".join(leg.get("flight_number", "") for leg in legs),
+                "airline": " + ".join(dict.fromkeys(leg.get("airline", "Unknown") for leg in legs)),
+                "from": first["departure_airport"].get("id", o),
+                "to": last["arrival_airport"].get("id", d),
                 "date": date,
-                "depart": leg.get("departure"),
-                "arrive": leg.get("arrival"),
-                "duration_minutes": leg.get("durationInMinutes"),
-                "stops": leg.get("stopCount"),
-                "price": it.get("price", {}).get("formatted", "N/A"),
+                "depart": first["departure_airport"].get("time"),
+                "arrive": last["arrival_airport"].get("time"),
+                "duration_minutes": opt.get("total_duration"),
+                "stops": len(legs) - 1,
+                "layovers": [
+                    f"{l.get('id', l.get('name', ''))} ({l.get('duration', '?')} min"
+                    f"{', overnight' if l.get('overnight') else ''})"
+                    for l in opt.get("layovers", [])
+                ],
+                "price": _format_price(opt.get("price")),
+                "_price_value": opt.get("price") or float("inf"),
             })
         except Exception:
-            continue  # skip any itinerary that doesn't match the expected shape
+            continue  # skip any option that doesn't match the expected shape
 
     if not flights:
-        return {"note": "Itineraries were present but none parsed cleanly - "
+        return {"note": "Flights were returned but none parsed cleanly - "
                          "raw sample below for debugging.",
-                "raw_sample": str(itineraries[0])[:1500]}
+                "raw_sample": str(options[0])[:1500]}
+
+    # Cheapest first, capped so the LLM's context stays small
+    flights.sort(key=lambda f: f["_price_value"])
+    flights = flights[:6]
+    for f in flights:
+        f.pop("_price_value", None)
 
     return {"results": flights, "count": len(flights)}
 
