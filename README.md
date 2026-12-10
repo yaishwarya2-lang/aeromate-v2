@@ -1,6 +1,7 @@
 ## Access Link:
-https://yaishwarya2-lang-mcp-flight-agent-app-pgv6on.streamlit.app/ 
+https://aeromate-v2.streamlit.app/  
 
+<!--
 ## Portfolio Link:
 https://yaishwarya2-lang.github.io/mcp-flight-agent/index.html
 
@@ -85,3 +86,4 @@ AeroMate shows that MCP's real value isn't the AI itself — it's the clean sepa
 ## Author
 
 Aisshwarya Yadav · [LinkedIn](https://www.linkedin.com/in/aisshwaryayadav24) · [yaishwarya2@gmail.com](mailto:yaishwarya2@gmail.com)
+-->
