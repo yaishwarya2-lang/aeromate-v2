@@ -1,3 +1,4 @@
 .env
 
 aeromate_memory.db
+__pycache__/
